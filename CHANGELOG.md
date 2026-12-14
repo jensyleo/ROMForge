@@ -4,6 +4,9 @@ All notable changes to ROMForge are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- `test-dats/`: the Redump Sega Saturn and Sony PlayStation DATs.
+
 ## [1.10.0] - 2026-12-14
 
 ### Changed

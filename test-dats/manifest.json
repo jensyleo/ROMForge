@@ -23,6 +23,13 @@
       "source_url": "https://www.no-intro.org"
     },
     {
+      "file": "nintendo/Nintendo - Nintendo 3DS (Encrypted) (20261027-215731).dat",
+      "source": "No-Intro",
+      "sha256": "702a19475b80c75765faa5b8c52c79107f8586634f026b1fd7fb6230a2cb64f9",
+      "format": "dat",
+      "source_url": "https://www.no-intro.org"
+    },
+    {
       "file": "nintendo/Nintendo - Nintendo 64 (BigEndian) (20261002-141522).dat",
       "source": "No-Intro",
       "sha256": "e7b2a67bdc62c456cca36c6cd34de588770f7489932026375cd16e5642800751",
@@ -44,18 +51,18 @@
       "source_url": "https://www.no-intro.org"
     },
     {
+      "file": "nintendo/Nintendo - Nintendo Entertainment System (Headerless) (20261001-004706).dat",
+      "source": "No-Intro",
+      "sha256": "0fcd35590a5dc27f50c7b43f21f317d00e9ccd5a8708e948cf07d28a312d10f4",
+      "format": "dat",
+      "source_url": "https://www.no-intro.org"
+    },
+    {
       "file": "nintendo/Nintendo - Super Nintendo Entertainment System (20261001-100404).dat",
       "source": "No-Intro",
       "sha256": "9a76ffd146cfea073e370d856c48c1f0da6cf1abb508346a202cf27b6ba1c65e",
       "format": "dat",
       "source_url": "https://www.no-intro.org"
-    },
-    {
-      "file": "nintendo/Nintendo - Wii U - WUX (2026-08-29 15-52-43).dat",
-      "source": "Redump",
-      "sha256": "2889037627183c2fa027acca81ca5d08f1b3a245f9468c0edf840465c893da47",
-      "format": "dat",
-      "source_url": "https://redump.info/"
     },
     {
       "file": "nintendo/Nintendo - Wii (2026-06-15 03-13-28).dat",
@@ -65,26 +72,19 @@
       "source_url": "https://redump.info/"
     },
     {
-      "file": "nintendo/Nintendo - Nintendo 3DS (Encrypted) (20261027-215731).dat",
-      "source": "No-Intro",
-      "sha256": "702a19475b80c75765faa5b8c52c79107f8586634f026b1fd7fb6230a2cb64f9",
-      "format": "dat",
-      "source_url": "https://www.no-intro.org"
-    },
-    {
-      "file": "nintendo/Nintendo - Nintendo Entertainment System (Headerless) (20261001-004706).dat",
-      "source": "No-Intro",
-      "sha256": "0fcd35590a5dc27f50c7b43f21f317d00e9ccd5a8708e948cf07d28a312d10f4",
-      "format": "dat",
-      "source_url": "https://www.no-intro.org"
-    },
-    {
       "file": "nintendo/Nintendo - Wii U (Digital) (CDN) (20261029-045701).dat.zip",
       "source": "No-Intro",
       "sha256": "7026c9e1ecc761f3e14c04f5bd6c7b45b307be248998456c8c4b392676f28878",
       "format": "zip",
       "sha256_of_unpacked_dat": "5f8e5507361cbfc4051507c0a5eb06797fc7358fb587b1037bdd61baefb68591",
       "source_url": "https://www.no-intro.org"
+    },
+    {
+      "file": "nintendo/Nintendo - Wii U - WUX (2026-08-29 15-52-43).dat",
+      "source": "Redump",
+      "sha256": "2889037627183c2fa027acca81ca5d08f1b3a245f9468c0edf840465c893da47",
+      "format": "dat",
+      "source_url": "https://redump.info/"
     },
     {
       "file": "sega/Non-Redump - Sega - Sega Saturn (20260306-190347).zip",
@@ -120,6 +120,20 @@
       "sha256": "cf32eebf37367cac8fee09f52b21a6f90887d0dd15c7b6ac86501e1c3c64bef9",
       "format": "zip",
       "source_url": "https://www.no-intro.org"
+    },
+    {
+      "file": "sega/Sega - Saturn - Datfile (2457) (2026-06-14 12-36-08).zip",
+      "source": "Redump",
+      "sha256": "14a29fe79f9ec6d22b32ba53025cfe22b2f5452eddff69efad2e46adeaef360d",
+      "format": "zip",
+      "source_url": "https://redump.info/"
+    },
+    {
+      "file": "sony/Sony - PlayStation - Datfile (10914) (2026-06-15 11-55-46).zip",
+      "source": "Redump",
+      "sha256": "2de7ffde903893c9b6a18a5454561dfa6c04e2c1818822690eaa55a5c3492a59",
+      "format": "zip",
+      "source_url": "https://redump.info/"
     }
   ]
 }
