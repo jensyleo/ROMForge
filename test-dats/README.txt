@@ -23,8 +23,10 @@ A DAT is a list of names, sizes and checksums (CRC32/MD5/SHA-1) that describes a
 | `sega/Non-Redump - Sega - Sega Saturn (20260306-190347).zip` | Redump |
 | `sega/Sega - 32X (20261010-152927).zip` | No-Intro |
 | `sega/Sega - Dreamcast - Datfile (1516) (2026-06-14 18-25-41).zip` | Redump |
+| `sega/Sega - Saturn - Datfile (2457) (2026-06-14 12-36-08).zip` | Redump |
 | `sega/Sega - Mega CD & Sega CD - Datfile (549) (2026-05-28 18-06-58).zip` | Redump |
 | `sega/Sega - Mega Drive - Genesis (20261105-230705).zip` | No-Intro |
+| `sony/Sony - PlayStation - Datfile (10914) (2026-06-15 11-55-46).zip` | Redump |
 
 Sources: [No-Intro](https://www.no-intro.org) (DAT-o-MATIC) and [Redump](https://redump.info/). The Sega Saturn file comes from Redump's "Non-Redump" section.
 
