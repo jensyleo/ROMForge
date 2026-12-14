@@ -68,7 +68,7 @@ public enum CollectionHasher {
         isRARVolume(lowercasedExtension) || unsupportedArchiveExtensions.contains(lowercasedExtension)
     }
 
-    public static func hash(scannedFiles: [ScannedFile], cache: ScanCache = ScanCache(), algorithms: HashAlgorithms = .all, onProgress: (@Sendable (ScanProgress) -> Void)? = nil, onArchiveListed: (@Sendable (Int, Int) -> Void)? = nil, skipHashing: (@Sendable (ScannedFile) -> Bool)? = nil) async throws -> [HashedFile] {
+    public static func hash(scannedFiles: [ScannedFile], cache: ScanCache = ScanCache(), algorithms: HashAlgorithms = .all, onProgress: (@Sendable (ScanProgress) -> Void)? = nil, onArchiveListed: (@Sendable (Int, Int) -> Void)? = nil, skipHashing: (@Sendable (ScannedFile) -> Bool)? = nil, expandCHDDiscImages: Bool = false, onCHDImageFailed: (@Sendable (URL, Error) -> Void)? = nil) async throws -> [HashedFile] {
         let zipFiles = scannedFiles.filter { $0.url.pathExtension.lowercased() == "zip" }
         let sevenZipFiles = scannedFiles.filter { $0.url.pathExtension.lowercased() == "7z" }
         // `.chd` files are excluded here, not just from "surplus" reporting
@@ -198,8 +198,30 @@ public enum CollectionHasher {
             }
         }
 
+        // A console system's CD/GD-ROM `.chd` stands for the `.cue` + `.bin` tracks a
+        // Redump DAT lists, so each one is expanded into those files (see
+        // `CHDDiscImage`). Cached like an archive: unchanged → no reading at all.
+        var pendingCHDs: [ScannedFile] = []
+        if expandCHDDiscImages {
+            for chdFile in scannedFiles where chdFile.url.pathExtension.lowercased() == "chd" {
+                try Task.checkCancellation()
+                if let cachedEntries = try hashEntirelyFromCache(chdFile, cache: cache, algorithms: algorithms) {
+                    hashedFiles.append(contentsOf: cachedEntries)
+                } else if let listing = CHDDiscImage.listing(of: chdFile.url) {
+                    if skipHashing?(chdFile) == true {
+                        // Name-only matching never reads a hash — list the files without decompressing anything.
+                        unhashedFiles.append(contentsOf: listing.map {
+                            HashedFile(file: ScannedFile(url: chdFile.url, name: $0.name, size: $0.size, modificationDate: chdFile.modificationDate), hash: FileHash(crc32: skippedMarker, md5: nil, sha1: nil))
+                        })
+                    } else {
+                        pendingCHDs.append(chdFile)
+                    }
+                }
+            }
+        }
+
         let allLooseFiles = looseFiles + sevenZipFallbackFiles + emptyZipFiles
-        let total = max(allLooseFiles.count + zipEntryCount + sevenZipEntryCount, 1)
+        let total = max(allLooseFiles.count + zipEntryCount + sevenZipEntryCount + pendingCHDs.count, 1)
         let progress = onProgress.map { ScanProgressCounter(total: total, onProgress: $0) }
         // Archive entries already served from cache above were never
         // routed through the counter — report them as already-done now, so
@@ -211,6 +233,7 @@ public enum CollectionHasher {
         hashedFiles.append(contentsOf: try await FileHasher.hash(files: allLooseFiles, cache: cache, algorithms: algorithms, progress: progress))
         hashedFiles.append(contentsOf: try await hashPending(pendingZip, algorithms: algorithms, progress: progress))
         hashedFiles = collapsingCorruptArchives(hashedFiles)
+        hashedFiles.append(contentsOf: try await hashPendingCHDs(pendingCHDs, algorithms: algorithms, progress: progress, onFailed: onCHDImageFailed))
         hashedFiles.append(contentsOf: try await hashPendingSevenZip(pendingSevenZip, algorithms: algorithms, progress: progress))
         return hashedFiles
     }
@@ -312,6 +335,42 @@ public enum CollectionHasher {
             return ordered
         }
         return chunkResults.flatMap { $0 }
+    }
+
+    /// Hashes each pending CD/GD-ROM `.chd` as the `.cue` + `Track N.bin` files it stands for. Two at a
+    /// time: each one already spreads its decompression over every core, so more only adds disk
+    /// contention. A CHD that can't be rebuilt (a codec or library missing, a track type ROMForge
+    /// doesn't handle) is reported through `onFailed` and left out, exactly as `.chd` files were
+    /// before this existed.
+    private static func hashPendingCHDs(_ pending: [ScannedFile], algorithms: HashAlgorithms, progress: ScanProgressCounter?, onFailed: (@Sendable (URL, Error) -> Void)?) async throws -> [HashedFile] {
+        guard !pending.isEmpty else { return [] }
+        let chunks = chunked(pending, into: min(2, pending.count))
+        let results = try await withThrowingTaskGroup(of: [HashedFile].self) { group in
+            for chunk in chunks {
+                group.addTask {
+                    var hashed: [HashedFile] = []
+                    for chd in chunk {
+                        try Task.checkCancellation()
+                        do {
+                            for virtual in try CHDDiscImage.hash(url: chd.url, algorithms: algorithms) {
+                                let entry = ScannedFile(url: chd.url, name: virtual.name, size: virtual.size, modificationDate: chd.modificationDate)
+                                hashed.append(HashedFile(file: entry, hash: virtual.hash))
+                            }
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            onFailed?(chd.url, error)
+                        }
+                        progress?.increment()
+                    }
+                    return hashed
+                }
+            }
+            var all: [HashedFile] = []
+            for try await part in group { all.append(contentsOf: part) }
+            return all
+        }
+        return results
     }
 
     /// Hashes 7z entries concurrently — same reasoning/pattern as

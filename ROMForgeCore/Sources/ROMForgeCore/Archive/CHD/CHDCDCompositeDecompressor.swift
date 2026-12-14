@@ -54,6 +54,34 @@ public enum CHDCDCompositeDecompressor {
         case lzma
     }
 
+    /// `cdfl`: MAME's FLAC variant of the CD codec, used for audio. There is no
+    /// per-hunk header: the hunk is the headerless FLAC stream of every sector's 2352
+    /// bytes (as big-endian 16-bit stereo samples), followed directly by the
+    /// zlib-compressed subcode. Audio sectors carry no sync/ECC to rebuild.
+    public static func decompressFLAC(_ compressed: [UInt8], decompressedSize: Int) throws -> [UInt8] {
+        guard decompressedSize % frameSize == 0 else {
+            throw CHDCDCompositeError.notAFrameMultiple(hunkBytes: UInt32(decompressedSize))
+        }
+        let frames = decompressedSize / frameSize
+        let (samples, consumed) = try CHDFLACDecoder.decode(compressed, sampleCount: frames * maxSectorData / 4)
+        guard consumed <= compressed.count else { throw CHDCDCompositeError.truncatedHeader }
+        let subcode = try CHDZlibDecompressor.decompress(Array(compressed[consumed...]), decompressedSize: frames * maxSubcodeData)
+
+        var dest = [UInt8](repeating: 0, count: decompressedSize)
+        for frame in 0..<frames {
+            let base = frame * frameSize
+            let firstSample = frame * (maxSectorData / 2)
+            for i in 0..<(maxSectorData / 2) {
+                let value = UInt16(truncatingIfNeeded: samples[firstSample + i])
+                dest[base + i * 2] = UInt8(value >> 8)
+                dest[base + i * 2 + 1] = UInt8(value & 0xff)
+            }
+            let from = frame * maxSubcodeData
+            dest.replaceSubrange(base + maxSectorData ..< base + frameSize, with: subcode[from ..< from + maxSubcodeData])
+        }
+        return dest
+    }
+
     /// - Parameters:
     ///   - compressed: the hunk's compressed bytes exactly as stored (map
     ///     entry's own `length`, starting at its own `offset`).

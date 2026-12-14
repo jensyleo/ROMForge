@@ -4,10 +4,16 @@ All notable changes to ROMForge are documented in this file.
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-14
+
 ### Changed
 - Documentation: the identification-states reference, filter checkpoint, NAOMI BIOS case study, manual testing checklist and roadmap are merged into a single `DEVELOPER-NOTES.txt`; the repository keeps only `README.md`, `CHANGELOG.md` and `SECURITY.md` as Markdown. References in the README and in code comments point to it.
 
+### Fixed
+- Settings: the tabs (General, View Options, Fix, Systems) only reacted to a click on their icon or caption; a click on the empty space around them did nothing, which made "Systems" hard to hit. The whole tab is now clickable.
+
 ### Added
+- Console systems recognize CD and GD-ROM `.chd` images against Redump DATs. A CHD's own hash covers the whole disc and never matched the per-track entries Redump lists, so the scan now rebuilds the `.cue` and every `Track N.bin` of the disc inside the CHD (without writing anything) and hashes them. Verified against Redump's Dreamcast DAT with three GD-ROM CHDs (all 12 files match); other CD systems use the same path but have not been checked against real files yet. Results are cached, so only a new or changed CHD is read again. The FLAC audio codec (`cdfl`) is decoded in Swift; LZMA-compressed hunks still need Homebrew's `xz`.
 - `test-dats/`: sample No-Intro and Redump DAT files (metadata only, stored unmodified) for trying the app, with a README that states their sources, ownership and terms, and a manifest with each file's SHA-256.
 
 ## [1.9.3] - 2026-11-23

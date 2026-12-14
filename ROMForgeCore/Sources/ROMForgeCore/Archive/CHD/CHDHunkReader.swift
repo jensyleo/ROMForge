@@ -30,6 +30,7 @@ public final class CHDHunkReader {
     private let handle: FileHandle
     private let parent: CHDHunkReader?
     private var selfCache: [Int: [UInt8]] = [:]
+    private static let maxCachedHunks = 256
 
     public init(contentsOf url: URL, parent: CHDHunkReader? = nil) throws {
         guard let handle = FileHandle(forReadingAtPath: url.path) else {
@@ -76,6 +77,9 @@ public final class CHDHunkReader {
             throw CHDHunkReaderError.hunkIndexOutOfRange(index)
         }
         if let cached = selfCache[index] { return cached }
+        // Bounded: a whole-disc pass (1 GB+) must not keep every hunk alive. A hunk
+        // dropped here is simply decompressed again if something references it later.
+        if selfCache.count >= Self.maxCachedHunks { selfCache.removeAll(keepingCapacity: true) }
 
         let entry = mapEntries[index]
         let result: [UInt8]
@@ -109,6 +113,52 @@ public final class CHDHunkReader {
 
         selfCache[index] = result
         return result
+    }
+
+    /// Decompresses `range` of hunks, spreading the codec work across the available
+    /// cores. The file itself is read one hunk after another (a network volume gains
+    /// nothing from parallel seeks); only the decompression runs concurrently. Hunks
+    /// that point at another hunk (`self`/`parent`) are resolved afterwards.
+    public func readHunks(_ range: Range<Int>) throws -> [[UInt8]] {
+        guard !range.isEmpty else { return [] }
+        var results = [[UInt8]](repeating: [], count: range.count)
+        var pendingItems: [(slot: Int, index: Int, raw: [UInt8])] = []
+        var deferred: [Int] = []
+        for index in range {
+            guard mapEntries.indices.contains(index) else { throw CHDHunkReaderError.hunkIndexOutOfRange(index) }
+            let entry = mapEntries[index]
+            switch entry.compressionType {
+            case CHDV5MapReader.compressionType0, CHDV5MapReader.compressionType1,
+                 CHDV5MapReader.compressionType2, CHDV5MapReader.compressionType3:
+                try handle.seek(toOffset: entry.offset)
+                guard let raw = try handle.read(upToCount: Int(entry.length)) else {
+                    throw CHDHunkReaderError.hunkIndexOutOfRange(index)
+                }
+                pendingItems.append((Int(entry.compressionType), index - range.lowerBound, [UInt8](raw)))
+            default:
+                deferred.append(index)
+            }
+        }
+
+        let header = self.header
+        let pending = pendingItems
+        let lock = NSLock()
+        nonisolated(unsafe) var firstError: Error?
+        nonisolated(unsafe) var decoded = [[UInt8]](repeating: [], count: pending.count)
+        DispatchQueue.concurrentPerform(iterations: pending.count) { i in
+            lock.lock(); let failed = firstError != nil; lock.unlock()
+            if failed { return }
+            do {
+                let out = try Self.decompressTaggedSlot(pending[i].raw, slot: pending[i].slot, header: header)
+                lock.lock(); decoded[i] = out; lock.unlock()
+            } catch {
+                lock.lock(); if firstError == nil { firstError = error }; lock.unlock()
+            }
+        }
+        if let firstError { throw firstError }
+        for (i, item) in pending.enumerated() { results[item.index] = decoded[i] }
+        for index in deferred { results[index - range.lowerBound] = try readHunk(index) }
+        return results
     }
 
     /// FourCC tags, big-endian 4-char codes exactly as MAME defines them
@@ -146,15 +196,7 @@ public final class CHDHunkReader {
         case tagCDLZMA:
             return try CHDCDCompositeDecompressor.decompress(raw, decompressedSize: Int(header.hunkBytes), base: .lzma)
         case tagCDFlac:
-            // Not yet implemented — MAME's own custom FLAC bitstream
-            // framing for CD hunks (`chd_cd_flac_decompressor`) isn't a
-            // standard container libFLAC's public API can read directly,
-            // and no real CHD sample using this slot was available to
-            // validate a port against (see DEVELOPER-NOTES.txt). None of a real
-            // CPS3 CHD's 2849 hunks used this slot in practice (only
-            // `cdlz`/`cdzl` did) — reported clearly rather than
-            // guessed at.
-            throw CHDHunkReaderError.unsupportedCodec(UInt8(slot))
+            return try CHDCDCompositeDecompressor.decompressFLAC(raw, decompressedSize: Int(header.hunkBytes))
         default:
             throw CHDHunkReaderError.unsupportedCodec(UInt8(slot))
         }

@@ -151,6 +151,10 @@ private struct SettingsTabBar: View {
                         selectedTab == tab ? Color.accentColor.opacity(0.25) : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6)
                     )
+                    // A plain-style button only reacts where it draws something, so an
+                    // unselected tab answered to its icon and caption alone and clicks on
+                    // the empty space around them were lost. The whole tab is the target.
+                    .contentShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
             }

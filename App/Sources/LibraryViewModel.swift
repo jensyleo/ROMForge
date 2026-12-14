@@ -1702,6 +1702,10 @@ final class LibraryViewModel {
             let msu1SkipHashing: (@Sendable (ScannedFile) -> Bool)? = isMSU1System
                 ? { @Sendable (file: ScannedFile) -> Bool in !msu1Extensions.contains(file.url.pathExtension.lowercased()) }
                 : (skipsLooseHashing ? { @Sendable (_: ScannedFile) -> Bool in true } : nil)
+            let chdImageFailedHandler: @Sendable (URL, Error) -> Void = { [weak self] url, error in
+                let reason = (error as? CHDLZMAError).map { _ in "it needs the xz library — run `brew install xz`" } ?? "\(error)"
+                Task { @MainActor in self?.logWarning("Couldn't read the disc image inside \"\(url.lastPathComponent)\": \(reason). The file is left untouched.") }
+            }
             let isCTRSystem = system.category == "3DS"
             let ctrSummaryLogHandler: @Sendable (String) -> Void = { [weak self] message in
                 Task { @MainActor in self?.log(message) }
@@ -1799,7 +1803,7 @@ final class LibraryViewModel {
                     let kinds = Set(unsupported.map { "." + $0.url.pathExtension.lowercased() }).sorted().prefix(6).joined(separator: ", ")
                     await MainActor.run { [weak self] in self?.logWarning("Skipped \(unsupported.count) file(s) in formats ROMForge doesn't read (\(kinds)) — it supports .zip, .7z and console formats only. Extract them (or recompress as .zip/.7z) to have them audited.") }
                 }
-                let freshHashedFiles = try await CollectionHasher.hash(scannedFiles: scannedFiles, cache: scopedCache, algorithms: hashAlgorithms, onProgress: progressHandler, onArchiveListed: archiveListedHandler, skipHashing: msu1SkipHashing)
+                let freshHashedFiles = try await CollectionHasher.hash(scannedFiles: scannedFiles, cache: scopedCache, algorithms: hashAlgorithms, onProgress: progressHandler, onArchiveListed: archiveListedHandler, skipHashing: msu1SkipHashing, expandCHDDiscImages: !system.isMAMEStyle, onCHDImageFailed: chdImageFailedHandler)
                 // A zip with no entries at all is reported as a loose file
                 // named like the zip itself — surface it so it isn't mistaken
                 // for a game with content.

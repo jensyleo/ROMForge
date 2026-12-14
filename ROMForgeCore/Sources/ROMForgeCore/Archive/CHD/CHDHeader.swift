@@ -16,6 +16,9 @@ public struct CHDHeader: Equatable, Sendable {
     /// `CHDHunkReader`) — needed to actually read hunks, not just verify
     /// the file's declared identity.
     public let mapOffset: UInt64
+    /// Byte offset of the first metadata entry (0 when the file has none) — the
+    /// CD/GD-ROM track table (`CHT2`/`CHGD`) lives there.
+    public let metaOffset: UInt64
     public let hunkBytes: UInt32
     public let unitBytes: UInt32
     /// The 4 codec FourCCs a v5 CHD declares (e.g. `zlib`/`lzma`/`cdzl`/
@@ -37,10 +40,11 @@ public struct CHDHeader: Equatable, Sendable {
     /// standalone image).
     public let parentSHA1: String?
 
-    public init(version: UInt32, logicalBytes: UInt64, mapOffset: UInt64, hunkBytes: UInt32, unitBytes: UInt32, compressorTags: [UInt32], rawSHA1: String, sha1: String, parentSHA1: String?) {
+    public init(version: UInt32, logicalBytes: UInt64, mapOffset: UInt64, metaOffset: UInt64 = 0, hunkBytes: UInt32, unitBytes: UInt32, compressorTags: [UInt32], rawSHA1: String, sha1: String, parentSHA1: String?) {
         self.version = version
         self.logicalBytes = logicalBytes
         self.mapOffset = mapOffset
+        self.metaOffset = metaOffset
         self.hunkBytes = hunkBytes
         self.unitBytes = unitBytes
         self.compressorTags = compressorTags
