@@ -36,6 +36,7 @@ public enum CHDHeaderReader {
             version: version,
             logicalBytes: readUInt64BE(data, at: 32),
             mapOffset: readUInt64BE(data, at: 40),
+            metaOffset: readUInt64BE(data, at: 48),
             hunkBytes: readUInt32BE(data, at: 56),
             unitBytes: readUInt32BE(data, at: 60),
             compressorTags: (0..<4).map { readUInt32BE(data, at: 16 + $0 * 4) },
