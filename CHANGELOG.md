@@ -4,6 +4,14 @@ All notable changes to ROMForge are documented in this file.
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-15
+
+### Fixed
+- A disc game stored loose in its own folder (`.cue` plus track files) showed as unmatched, with its files flagged as surplus, whenever the collection also held compressed games. A folder named exactly like the game now counts as that game's container.
+
+### Changed
+- Settings → Systems: the sidebar is split into **Arcade** (MAME) and **Consoles**. Consoles lists "All consoles" (settings shared by every console) and one row per manufacturer; each manufacturer page shows only its own systems, so the page is no longer one very long list.
+
 ## [1.10.1] - 2026-12-14
 
 ### Fixed

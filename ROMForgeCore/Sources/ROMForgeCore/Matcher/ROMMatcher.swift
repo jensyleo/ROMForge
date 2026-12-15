@@ -1277,6 +1277,17 @@ public enum ROMMatcher {
             let file = hashedFiles[index].file
             return file.name.hasPrefix("._") || file.effectiveEntryPath.hasPrefix("__MACOSX/") || file.name == ".DS_Store"
         }
+        // A multi-file game kept loose in a folder named like the game (`Game (USA)/Game (USA).cue`
+        // + `.bin`) owns those files. Without this, a collection that also holds archives
+        // (`isArchiveOrganized`) left every such game "missing": loose files only stood in for a
+        // single-ROM game's archive, so a disc folder next to `.7z` files was never claimed.
+        let looseFilesByFolderName: [String: [Int]] = {
+            var result: [String: [Int]] = [:]
+            for (offset, hashed) in hashedFiles.enumerated() where hashed.file.url.lastPathComponent == hashed.file.name {
+                result[hashed.file.url.deletingLastPathComponent().lastPathComponent.lowercased(), default: []].append(offset)
+            }
+            return result
+        }()
         @Sendable func candidates(for game: DATGame) -> GameCandidates {
             // Loose files only ever stand in for a single-ROM game's archive.
             let singleRom = game.roms.count == 1
@@ -1288,7 +1299,8 @@ public enum ROMMatcher {
                 let ext = file.url.pathExtension.lowercased()
                 return singleRom && ext != "zip" && ext != "7z"
             }
-            let ownArchiveIndices = Set(primaryArchiveIndices((archiveNameIndex[game.name.lowercased()] ?? []).filter(isEligible), hashedFiles: hashedFiles, isRecentlyScanned: isRecentlyScanned, game: game))
+            let ownFolderIndices = singleRom ? [] : (looseFilesByFolderName[game.name.lowercased()] ?? []).filter { !isMacJunk($0) }
+            let ownArchiveIndices = Set(primaryArchiveIndices((archiveNameIndex[game.name.lowercased()] ?? []).filter(isEligible), hashedFiles: hashedFiles, isRecentlyScanned: isRecentlyScanned, game: game)).union(ownFolderIndices)
             // Every archive belonging to this merged family (already
             // lowercased — see `DATGame.mergedFamilyMachineNames`'s own doc
             // comment) — empty for Split/Non-merged, where it's simply never
