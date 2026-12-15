@@ -1,0 +1,7 @@
+#!/bin/bash
+# ROMForge — blocks a commit that changes the core while an existing system's regression fails.
+# Enable once per clone:  git config core.hooksPath .githooks
+if git diff --cached --name-only | grep -qE '^(ROMForgeCore/(Sources|Tests)/|App/Sources/(LibraryViewModel|RomSystem|ConsoleEmulatorLauncher))'; then
+  echo "▸ Core changed — checking that existing systems still behave the same…"
+  "$(git rev-parse --show-toplevel)/Scripts/check-systems.sh" || { echo "Commit blocked. Fix it, or update the scenario on purpose (see DEVELOPER-NOTES.txt, Part 6)."; exit 1; }
+fi

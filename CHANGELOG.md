@@ -4,8 +4,18 @@ All notable changes to ROMForge are documented in this file.
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-14
+
+### Fixed
+- Name-only matching ("Ignore CRC/hash verification"): a compressed disc image (`.wbfs`, `.rvz`, `.ciso`, `.gcz`, `.nkit`) named like the game now counts as the DAT's `.iso`, so a Wii or GameCube collection of such files is no longer reported as unknown.
+- Name-only matching for discs made of several files: an archive named like the game is trusted, and its `.cue` and track files are paired by extension and track number instead of requiring the DAT's exact entry names. Entries with another name read as misnamed and can be fixed.
+- "Scan this file" (and any scoped rescan) made the other games of the system disappear when name-only matching is on: files that are never hashed were left out of the scan cache. They are kept now.
+- A disc archive with the right tracks under a wrong archive name is offered "Fix Mismatched File" even when its `.cue` differs from the DAT's; `.cue` and `.gdi` sheets no longer count against the match, and a track shared by two releases (the same audio on the USA and Europe discs) no longer hides which release the archive completes.
+- Renaming the track files of a disc inside a `.7z` or `.zip` now renames the `.cue` as well and rewrites its `FILE` lines, so the disc still opens in an emulator.
+
 ### Added
 - `test-dats/`: the Redump Sega Saturn and Sony PlayStation DATs.
+- A regression safety net for systems that already work: per-system scenarios (`SystemRegressionTests`), `Scripts/check-systems.sh` and a pre-commit hook that runs it when the core changes. Documented in `DEVELOPER-NOTES.txt`, Part 6.
 
 ## [1.10.0] - 2026-12-14
 

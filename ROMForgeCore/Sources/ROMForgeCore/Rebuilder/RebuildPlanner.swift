@@ -576,8 +576,42 @@ public enum RebuildPlanner {
         keepingN64ByteOrderExtension(declared: declared, current: currentURL.lastPathComponent)
     }
 
+    /// A disc's `.cue` sheet inside an archive whose track files are being renamed: renamed to the
+    /// DAT's `.cue` name and its `FILE` lines pointed at the new track names, so the disc still
+    /// opens. Only when the sheet is a stray entry the DAT's own `.cue` did not match (a sheet that
+    /// already matches is already correct), and only when its name actually changes — the same
+    /// add/remove pair as any other entry rename.
+    private static func planCueSheetFollowingTracks(
+        _ trackRenames: [URL: (game: DATGame, renames: [String: String])],
+        matchReport: MatchReport,
+        romsCasePolicy: FileCasePolicy
+    ) -> [RebuildOperation] {
+        var operations: [RebuildOperation] = []
+        for (archive, planned) in trackRenames.sorted(by: { $0.key.path < $1.key.path }) {
+            guard let cueRom = planned.game.roms.first(where: { ($0.name as NSString).pathExtension.lowercased() == "cue" }) else { continue }
+            let strayCues = matchReport.surplusFiles.map(\.file.file).filter {
+                $0.url == archive && ($0.name as NSString).pathExtension.lowercased() == "cue"
+            }
+            // Exactly one candidate: with several sheets there is no telling which one is the disc's.
+            guard strayCues.count == 1, let cue = strayCues.first else { continue }
+            let currentName = cue.effectiveEntryPath
+            let expectedName = mismatchFixName(declaredName: cueRom.name, policy: romsCasePolicy)
+            guard currentName != expectedName else { continue }
+            operations.append(.addEntryToZip(
+                targetArchive: archive,
+                entryName: expectedName,
+                source: ArchiveEntrySource(source: archive, entryName: expectedName, sourceArchiveEntryName: currentName, cueFileRenames: planned.renames)
+            ))
+            operations.append(.removeEntryFromZip(archive: archive, entryName: currentName))
+        }
+        return operations
+    }
+
     public static func planRenameRomsInArchive(matchReport: MatchReport, romsCasePolicy: FileCasePolicy = .datafileCase) -> [RebuildOperation] {
         var operations: [RebuildOperation] = []
+        // Track renames planned per (archive, game), so the disc's `.cue` can follow them below.
+        var trackRenames: [URL: (game: DATGame, renames: [String: String])] = [:]
+        var renamedSheets: [(URL, String, String)] = []
         for gameResult in matchReport.games {
             for romMatch in gameResult.matches {
                 guard case .misnamed(let hashedFile, _) = romMatch.status else { continue }
@@ -595,14 +629,29 @@ public enum RebuildPlanner {
                 let expectedEntryName = mismatchFixName(declaredName: declaredEntryName, policy: romsCasePolicy)
                 guard currentEntryName != expectedEntryName else { continue }
                 let zipURL = hashedFile.file.url
+                if ROMMatcher.discDescriptorExtensions.contains((expectedEntryName as NSString).pathExtension.lowercased()) {
+                    // The sheet is renamed once the track renames of its archive are known (below).
+                    renamedSheets.append((zipURL, currentEntryName, expectedEntryName))
+                    continue
+                }
                 operations.append(.addEntryToZip(
                     targetArchive: zipURL,
                     entryName: expectedEntryName,
                     source: ArchiveEntrySource(source: zipURL, entryName: expectedEntryName, sourceArchiveEntryName: currentEntryName)
                 ))
                 operations.append(.removeEntryFromZip(archive: zipURL, entryName: currentEntryName))
+                trackRenames[zipURL, default: (gameResult.game, [:])].renames[currentEntryName] = expectedEntryName
             }
         }
+        for (zipURL, currentName, expectedName) in renamedSheets {
+            operations.append(.addEntryToZip(
+                targetArchive: zipURL,
+                entryName: expectedName,
+                source: ArchiveEntrySource(source: zipURL, entryName: expectedName, sourceArchiveEntryName: currentName, cueFileRenames: trackRenames[zipURL]?.renames)
+            ))
+            operations.append(.removeEntryFromZip(archive: zipURL, entryName: currentName))
+        }
+        operations.append(contentsOf: planCueSheetFollowingTracks(trackRenames, matchReport: matchReport, romsCasePolicy: romsCasePolicy))
         // Entries the matcher TRUSTED by name (single-ROM archives, "Ignore CRC/hash
         // verification") keep reading Correct, but their inner name can still differ
         // from the DAT's ("3311 - Ben 10….nds", "Metal Slug 7.nds"): this action

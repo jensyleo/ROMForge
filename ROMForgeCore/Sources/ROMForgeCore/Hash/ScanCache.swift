@@ -200,7 +200,10 @@ public struct ScanCache: Sendable, Codable, Equatable {
     /// caller that did the folder walk is the only place that knows them.
     public static func build(from hashedFiles: [HashedFile], chdPaths: [URL] = []) -> ScanCache {
         var entries: [String: ScanCacheEntry] = [:]
-        for hashedFile in hashedFiles where hashedFile.hash.crc32 != CollectionHasher.corruptMarker && hashedFile.hash.crc32 != CollectionHasher.skippedMarker {
+        // A file deliberately never hashed (name-only matching) IS kept, with its placeholder hash:
+        // a scoped rescan rebuilds every other file from here, and dropping them made them vanish.
+        // `lookup` never serves a placeholder as a real hash, so nothing is ever trusted from it.
+        for hashedFile in hashedFiles where hashedFile.hash.crc32 != CollectionHasher.corruptMarker {
             entries[key(for: hashedFile.file)] = ScanCacheEntry(
                 size: hashedFile.file.size,
                 modificationDate: hashedFile.file.modificationDate,
