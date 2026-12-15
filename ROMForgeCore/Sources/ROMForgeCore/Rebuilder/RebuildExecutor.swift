@@ -276,6 +276,25 @@ public enum RebuildExecutor {
         }
     }
 
+    /// Rewrites the `FILE` lines of one `.cue` inside a `.7z`: reads it with 7-Zip, edits the text,
+    /// and writes it back by name (7-Zip's `a` replaces an entry of the same name, and stores only
+    /// the file's own name when given an absolute path).
+    private static func rewriteCueInSevenZip(archive: URL, entryName: String, renames: [String: String], fileManager: FileManager) throws {
+        do {
+            let binary = try SevenZipLocator.locate()
+            let original = try SevenZipRunner.run(executableURL: binary, arguments: ["e", "-so", archive.path, entryName], maxOutputBytes: 1_048_576)
+            guard let rewritten = CueSheet.rewriting(original, renames: renames) else { return }
+            let directory = fileManager.temporaryDirectory.appendingPathComponent("romforge-cue-\(UUID().uuidString)")
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? fileManager.removeItem(at: directory) }
+            let staged = directory.appendingPathComponent((entryName as NSString).lastPathComponent)
+            try rewritten.write(to: staged)
+            _ = try SevenZipRunner.run(executableURL: binary, arguments: ["a", "-bso0", archive.path, staged.path])
+        } catch {
+            throw RebuildError.underlying("7-Zip could not update the cue sheet in \(archive.lastPathComponent): \(error.localizedDescription)")
+        }
+    }
+
     private static func addEntryToZip(
         targetArchive: URL,
         entryName: String,
@@ -292,6 +311,9 @@ public enum RebuildExecutor {
                 throw RebuildError.underlying("Cannot rename inside \(targetArchive.lastPathComponent): the entry's current name is unknown")
             }
             try renameEntryInSevenZip(archive: targetArchive, from: oldName, to: entryName)
+            if let renames = source.cueFileRenames {
+                try rewriteCueInSevenZip(archive: targetArchive, entryName: entryName, renames: renames, fileManager: fileManager)
+            }
             return
         }
         // Streamed from a file (a temp copy for an archive-sourced entry) so a
@@ -321,6 +343,10 @@ public enum RebuildExecutor {
         let temp = fileManager.temporaryDirectory.appendingPathComponent("romforge-stage-\(UUID().uuidString)")
         do {
             try extractZipEntry(archive: entry.source, entryName: innerEntryName, to: temp, fileManager: fileManager)
+            if let renames = entry.cueFileRenames, let original = try? Data(contentsOf: temp),
+               let rewritten = CueSheet.rewriting(original, renames: renames) {
+                try rewritten.write(to: temp, options: .atomic)
+            }
         } catch {
             try? fileManager.removeItem(at: temp)
             throw error

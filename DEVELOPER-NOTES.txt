@@ -12,6 +12,7 @@ Contents
   Part 3 — Case study: NAOMI GD-ROM BIOS device roms
   Part 4 — Manual testing checklist
   Part 5 — Roadmap, research notes and bug-fix log
+  Part 6 — Protecting systems that already work
 
 
 ==============================================================================
@@ -555,7 +556,7 @@ But the core — the 5 buttons and their semantics — is **correct and verified
 
 ---
 
-**Made by:** Claude + jensyleo
+**Made by:** jensyleo
 **Technology:** SwiftUI state + `gameAggregateStatusByName` + multi-select toggles
 **Bug lineage:** Device exclusion → Status mismatch → Filter semantics → Color coding → Count accuracy
 
@@ -727,7 +728,7 @@ Part 4 — Manual testing checklist
 Automated coverage (151 unit tests, `swift test --package-path ROMForgeCore`)
 and static build verification are in place, using synthetic fixtures (small
 in-memory files, hand-built DAT/CHD headers). **Nothing here has been run
-against a real ROM/BIOS/CHD collection** — that requires ROM files Claude
+against a real ROM/BIOS/CHD collection** — that requires ROM files the project
 cannot legally source or possess, so every item below needs to be run by you,
 with your own legally-owned dumps. Each item now has explicit step-by-step
 instructions, not just a one-line goal. Run them when convenient, in any
@@ -811,7 +812,7 @@ deliberately modify files on disk.
 
 ### 2.6 Hash-algorithm selection actually changes behavior (functional, not cosmetic)
 This is the CRC32/MD5/SHA1 toggle added recently — already verified once by
-Claude directly inspecting the on-disk cache (see `CHANGELOG.md`), but worth
+directly inspecting the on-disk cache (see `CHANGELOG.md`), but worth
 you confirming yourself too since it changes what protection you get against
 false-positive matches:
 - [ ] Open Settings (⌘,) → **General** tab. Confirm you see three toggles:
@@ -3876,3 +3877,50 @@ so nothing is bundled or published. Each system keeps the DAT the user picks.
 The personal DATs downloaded for testing live outside the repo
 (`~/Documents/Desarrollos/DATs-No-Intro-personales/`). Revisit only if
 No-Intro's maintainers grant explicit permission.
+
+
+==============================================================================
+Part 6 — Protecting systems that already work
+==============================================================================
+
+The matcher, hasher, scan cache and fixer are shared by every system. Support for a new
+system (or a fix for one) must never change how an existing one behaves. Three layers:
+
+1. Regression scenarios — ROMForgeCore/Tests/ROMForgeCoreTests/SystemRegressionTests.swift.
+   One scenario per real-world shape of collection: arcade sets (hash mode), cartridge
+   consoles, disc containers (.wbfs/.rvz/.ciso), CHD discs, multi-track discs inside
+   archives, and the scan cache used by scoped rescans. Each pins the outcome per rom.
+   Offline and fast; no NAS or emulator.
+
+2. Scripts/check-systems.sh — runs those scenarios plus the suites around matching,
+   hashing, the cache and fixing. Run it BEFORE starting work on a system (to know the
+   baseline is green) and AFTER (to prove nothing else moved). Exit code 1 on any change.
+
+3. Commit guard — .githooks/pre-commit runs the script whenever a commit touches
+   ROMForgeCore/Sources, ROMForgeCore/Tests, LibraryViewModel, RomSystem or
+   ConsoleEmulatorLauncher. Enable once per clone:  git config core.hooksPath .githooks
+
+Rules
+-----
+- Every bug found in a system becomes a scenario in the same commit as its fix, written
+  for the SHAPE of the problem (not only the one game) so other systems of that shape are
+  covered too.
+- A change that is meant for one kind of system is gated by something the system itself
+  declares (its category, name-only mode, an extension set) — never by a game or file name.
+- If a scenario fails after a change, the change is wrong until proven otherwise. Only
+  when the old behaviour was the bug is the scenario updated, in the same commit, with the
+  reason in the commit message.
+- Things the offline scenarios cannot see (the Log, panel layout, emulator launch, NAS
+  speed) stay on the manual checklist in Part 4.
+- Launch the app by path after installing it: `open /Applications/ROMForge.app`.
+  `open -a ROMForge` can resolve to an old build left in Xcode's DerivedData.
+
+Adding a system — checklist
+---------------------------
+  [ ] Scripts/check-systems.sh is green before starting.
+  [ ] The new system's shape (loose files? archives? multi-file discs? CHD? container
+      formats?) has a scenario; add one if it is a new shape.
+  [ ] Matching code was changed only behind a declared property of the system.
+  [ ] Scripts/check-systems.sh is green after.
+  [ ] A full scan, then "Scan this file" on one game, then a full scan of one OTHER
+      existing system, by hand: nothing disappears and nothing changes colour.

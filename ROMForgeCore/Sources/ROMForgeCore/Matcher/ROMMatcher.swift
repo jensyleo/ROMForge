@@ -200,11 +200,21 @@ public enum ROMMatcher {
             let normalizedRomNames = Dictionary(
                 allRomNames.map { (GoodToolsNameTranslator.normalizedKey($0), $0) }, uniquingKeysWith: { first, _ in first }
             )
+            // A compressed disc container (`.wbfs`, `.rvz`, `.ciso`…) carries the game's name but
+            // never the DAT's raw-image extension (`.iso`): trusting names means trusting it too.
+            var romNamesByBase: [String: [String]] = [:]
+            for romName in allRomNames {
+                romNamesByBase[Self.nameWithoutExtension(romName).lowercased(), default: []].append(romName)
+            }
             for (rawKey, indices) in nameIndex {
                 for candidate in GoodToolsNameTranslator.candidateFileNames(forRawFileName: rawKey) {
                     if let real = normalizedRomNames[GoodToolsNameTranslator.normalizedKey(candidate)] {
                         nameIndex[real, default: []].append(contentsOf: indices)
                     }
+                }
+                guard Self.sizeIncomparableExtensions.contains((rawKey as NSString).pathExtension.lowercased()) else { continue }
+                for romName in romNamesByBase[Self.nameWithoutExtension(rawKey).lowercased()] ?? [] where romName != rawKey {
+                    nameIndex[romName, default: []].append(contentsOf: indices)
                 }
             }
         }
@@ -749,7 +759,8 @@ public enum ROMMatcher {
         annotateMisnamedArchives(
             &surplusFiles, hashedFiles: hashedFiles, owningGameByIndex: owningGameByIndex,
             unclaimedIndices: unclaimedForSurplus,
-            allGameNames: allGameNames, claimedArchiveURLsByGame: claimedArchiveURLsByGame
+            allGameNames: allGameNames, claimedArchiveURLsByGame: claimedArchiveURLsByGame,
+            games: dat.games
         )
         annotateCTRSerialSuggestions(&surplusFiles, dat: dat, allGameNames: allGameNames)
         if let nameSimilarityThreshold {
@@ -845,6 +856,63 @@ public enum ROMMatcher {
     /// simply no longer *provably impossible*, but it's still never handed to
     /// an arbitrary winner — this is why that check stayed a `filter` and not
     /// a `max` even now that the tidy proof no longer applies to it.
+    /// Text sheets that describe a disc image's tracks rather than hold game data.
+    static let discDescriptorExtensions: Set<String> = ["cue", "gdi"]
+
+    /// Fallback for `annotateMisnamedArchives` when ownership by a single game decides nothing: a
+    /// track shared by several releases (the same audio track on the USA and Europe discs) is
+    /// handed to just one of them, splitting the archive's count between games. Here every file
+    /// counts for EVERY game that declares its hash, and a game is returned only when the archive
+    /// holds all of its content (`.cue`/`.gdi` aside) and no other game is complete too — a
+    /// parent/clone pair that both fit is a tie, never a guess.
+    private static func soleCompleteGame(among files: [HashedFile], games: [DATGame], gamesByHash: inout [String: [DATGame]]?) -> DATGame? {
+        if gamesByHash == nil {
+            var index: [String: [DATGame]] = [:]
+            for game in games {
+                for rom in game.roms { if let crc = rom.crc?.lowercased() { index[crc, default: []].append(game) } }
+            }
+            gamesByHash = index
+        }
+        guard let index = gamesByHash else { return nil }
+        var matchedByGame: [String: (game: DATGame, hashes: Set<String>)] = [:]
+        for file in files {
+            guard let crc = file.hash.crc32?.lowercased() else { continue }
+            for game in index[crc] ?? [] {
+                matchedByGame[game.name, default: (game, [])].hashes.insert(crc)
+            }
+        }
+        let complete = matchedByGame.values.filter { entry in
+            let content = entry.game.roms.filter { !discDescriptorExtensions.contains(($0.name as NSString).pathExtension.lowercased()) }
+            let wanted = Set(content.compactMap { $0.crc?.lowercased() })
+            return !content.isEmpty && content.count == wanted.count && wanted.isSubset(of: entry.hashes)
+        }
+        return complete.count == 1 ? complete.first?.game : nil
+    }
+
+    /// Number in a "(Track N)" marker, `nil` when the name has none.
+    private static func trackNumber(in name: String) -> Int? {
+        guard let range = name.range(of: #"\(Track (\d+)\)"#, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        return Int(name[range].filter(\.isNumber))
+    }
+
+    /// For name-only matching of a multi-file game: the one entry of the game's own archive that
+    /// stands for `rom` — same extension, and when several roms share it, the same track number.
+    /// An entry already named exactly like a DIFFERENT rom of the game is never borrowed.
+    private static func pairedEntryIndex(
+        for rom: DATRom, in game: DATGame, ownArchiveIndices: Set<Int>, hashedFiles: [HashedFile], isMacJunk: (Int) -> Bool
+    ) -> Int? {
+        let ext = (rom.name as NSString).pathExtension.lowercased()
+        let otherNames = Set(game.roms.filter { $0.name != rom.name }.map(\.name))
+        let sameExtRoms = game.roms.filter { ($0.name as NSString).pathExtension.lowercased() == ext }
+        let files = ownArchiveIndices.sorted().filter {
+            !isMacJunk($0) && (hashedFiles[$0].file.name as NSString).pathExtension.lowercased() == ext && !otherNames.contains(hashedFiles[$0].file.name)
+        }
+        if sameExtRoms.count == 1 { return files.count == 1 ? files[0] : nil }
+        guard let wanted = trackNumber(in: rom.name) else { return nil }
+        let byTrack = files.filter { trackNumber(in: hashedFiles[$0].file.name) == wanted }
+        return byTrack.count == 1 ? byTrack[0] : nil
+    }
+
     private static func meetsMisnamedThreshold(matching matchingRomCount: Int, outOfGameOwnRomCount gameOwnRomCount: Int) -> Bool {
         guard gameOwnRomCount > 0 else { return false }
         // 60%, integer-only so there's no floating-point boundary fuzz:
@@ -865,8 +933,10 @@ public enum ROMMatcher {
         owningGameByIndex: [Int: DATGame],
         unclaimedIndices: [Int],
         allGameNames: Set<String>,
-        claimedArchiveURLsByGame: [String: Set<URL>]
+        claimedArchiveURLsByGame: [String: Set<URL>],
+        games: [DATGame]
     ) {
+        var gamesByHash: [String: [DATGame]]?
         // Only archives whose own base name matches NO DAT machine are
         // candidates: a correctly-named archive is never "misnamed", and one
         // named after a *different* real machine is a different problem
@@ -911,11 +981,25 @@ public enum ROMMatcher {
             // first.
             let qualifying = fileCountByGameName.filter { key, matchingRomCount in
                 guard let game = gamesByLowercasedName[key] else { return false }
-                return meetsMisnamedThreshold(matching: matchingRomCount, outOfGameOwnRomCount: game.roms.count)
+                // A disc's `.cue`/`.gdi` is a text sheet derived from the tracks, and dumpers'
+                // copies rarely match the DAT's byte for byte. The hash-verified tracks are what
+                // identify the game, so the sheet is left out of the count (kept when it is all
+                // the game has).
+                let contentRomCount = game.roms.filter { !Self.discDescriptorExtensions.contains(($0.name as NSString).pathExtension.lowercased()) }.count
+                return meetsMisnamedThreshold(matching: matchingRomCount, outOfGameOwnRomCount: contentRomCount > 0 ? contentRomCount : game.roms.count)
             }
-            guard qualifying.count == 1, let (topGameName, _) = qualifying.first,
-                  let topGame = gamesByLowercasedName[topGameName]
-            else { continue }
+            var topGameName: String
+            var topGame: DATGame
+            if qualifying.count == 1, let (name, _) = qualifying.first, let game = gamesByLowercasedName[name] {
+                topGameName = name
+                topGame = game
+            } else if qualifying.isEmpty,
+                      let shared = Self.soleCompleteGame(
+                          among: positions.map { hashedFiles[unclaimedIndices[$0]] }, games: games, gamesByHash: &gamesByHash
+                      ) {
+                topGameName = shared.name.lowercased()
+                topGame = shared
+            } else { continue }
             if archivesNamedAfterAGame.contains(archiveURL) {
                 let ownName = archiveURL.deletingPathExtension().lastPathComponent.lowercased()
                 // Never when the archive already legitimately holds its own game.
@@ -1270,6 +1354,16 @@ public enum ROMMatcher {
                    !(ForeignProgramFiles.isCompanionExtension((hashedFiles[only].file.name as NSString).pathExtension)
                      && (hashedFiles[only].file.name as NSString).pathExtension.lowercased() != (rom.name as NSString).pathExtension.lowercased()) {
                     nameMatchIndex = only
+                }
+                // The same trust for a game of SEVERAL files (a disc: `.cue` + `.bin`
+                // tracks): the archive's name identified the game, so each of its roms
+                // is paired with the entry of the same extension — or, when several
+                // share it, the one carrying the same track number. Only ever an
+                // unambiguous pairing; a name that differs is then reported misnamed
+                // (below) so the entry can be renamed, never silently ignored.
+                if nameOnlyMatching, nameMatchIndex == nil, isArchiveOrganized, game.roms.count > 1,
+                   let paired = Self.pairedEntryIndex(for: rom, in: game, ownArchiveIndices: ownArchiveIndices, hashedFiles: hashedFiles, isMacJunk: isMacJunk) {
+                    nameMatchIndex = paired
                 }
                 // "Ignore hash verification" trusts NAMES, but when this game's
                 // own archive holds a file whose content ALSO verifies, that

@@ -20,11 +20,16 @@ public struct ArchiveEntrySource: Equatable, Sendable {
     /// why this distinction has to exist at all. `nil` for a genuinely
     /// loose source file.
     public let sourceArchiveEntryName: String?
+    /// Set only for a disc's `.cue` sheet whose track files are being renamed in the same fix:
+    /// the entry is copied with every `FILE "old"` line pointing at the new track name
+    /// (`CueSheet.rewriting`), so the sheet keeps opening in an emulator. `nil` copies it as is.
+    public let cueFileRenames: [String: String]?
 
-    public init(source: URL, entryName: String, sourceArchiveEntryName: String? = nil) {
+    public init(source: URL, entryName: String, sourceArchiveEntryName: String? = nil, cueFileRenames: [String: String]? = nil) {
         self.source = source
         self.entryName = entryName
         self.sourceArchiveEntryName = sourceArchiveEntryName
+        self.cueFileRenames = cueFileRenames
     }
 }
 
