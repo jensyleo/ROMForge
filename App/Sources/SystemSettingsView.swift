@@ -46,21 +46,21 @@ struct SystemSettingsView: View {
         store.systems.contains { !$0.isMAMEStyle }
     }
 
-    /// The generic "Consoles" label only earns its keep once it's actually
-    /// grouping more than one *distinct* non-MAME system name — jensyleo's
-    /// own report (2026-09-29), right after adding NES as the very first
-    /// non-MAME system: seeing "CONSOLES" instead of "NES" here reads as if
-    /// the app didn't notice which system was actually configured. With
-    /// exactly one non-MAME name configured, showing that name directly is
-    /// both accurate and clearer; this reverts to "Consoles" on its own,
-    /// with no further change needed, the moment a second, differently
-    /// named non-MAME system (SNES, say) is added — the tab still shows
-    /// (and settings still apply to) every non-MAME system either way, this
-    /// only changes its own label.
-    private var consoleTabLabel: String {
-        let distinctNonMAMENames = Set(store.systems.filter { !$0.isMAMEStyle }.map(\.name))
-        return distinctNonMAMENames.count == 1 ? distinctNonMAMENames.first! : "Consoles"
+    /// Manufacturers (Nintendo, SEGA, Sony…) that have at least one
+    /// configured console system, in the order the Add System picker lists
+    /// them. The sidebar shows one row per manufacturer so the right-hand
+    /// pane only lists that maker's consoles instead of one very long page.
+    private var consoleGroups: [String] {
+        let present = Set(store.systems.filter { !$0.isMAMEStyle }.map(ConsoleGrouping.group(of:)))
+        var ordered: [String] = []
+        for kind in SystemCategoryKind.allCases where present.contains(kind.group) && !ordered.contains(kind.group) {
+            ordered.append(kind.group)
+        }
+        return ordered
     }
+
+    private static let consoleGeneralTag = "console:general"
+    private static func tag(forGroup group: String) -> String { "console:group:\(group)" }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -68,31 +68,50 @@ struct SystemSettingsView: View {
                 get: { Optional(selectedKind) },
                 set: { if let newValue = $0 { selectedKind = newValue } }
             )) {
-                Text("MAME").tag("MAME")
+                Section("Arcade") {
+                    Text("MAME").tag("MAME")
+                }
                 if hasConsoleSystem {
-                    Text(consoleTabLabel).tag("Consoles")
+                    Section("Consoles") {
+                        Label("All consoles", systemImage: "slider.horizontal.3").tag(Self.consoleGeneralTag)
+                        ForEach(consoleGroups, id: \.self) { group in
+                            Text(group).tag(Self.tag(forGroup: group))
+                        }
+                    }
                 }
             }
             .listStyle(.sidebar)
             .frame(width: 170)
-            // A console system removed while "Consoles" was selected would
-            // otherwise leave this pane showing a row the sidebar no longer
-            // lists at all.
-            .onChange(of: hasConsoleSystem) { _, stillHasConsole in
-                if !stillHasConsole, selectedKind == "Consoles" { selectedKind = "MAME" }
+            // A console system (or whole manufacturer) removed while its row
+            // was selected would otherwise leave this pane showing a row the
+            // sidebar no longer lists at all.
+            .onChange(of: store.systems) { _, _ in
+                let valid = selectedKind == "MAME"
+                    || (hasConsoleSystem && selectedKind == Self.consoleGeneralTag)
+                    || consoleGroups.contains { Self.tag(forGroup: $0) == selectedKind }
+                if !valid { selectedKind = "MAME" }
             }
 
             Divider()
 
             Group {
-                if selectedKind == "Consoles" {
-                    ConsoleSettingsForm(store: store)
+                if selectedKind == Self.consoleGeneralTag {
+                    ConsoleSettingsForm(store: store, group: nil)
+                } else if let group = consoleGroups.first(where: { Self.tag(forGroup: $0) == selectedKind }) {
+                    ConsoleSettingsForm(store: store, group: group)
                 } else {
                     MAMEMergeSettingsForm(store: store)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+}
+
+/// Which manufacturer a console system belongs to (Nintendo, SEGA, Sony…).
+enum ConsoleGrouping {
+    static func group(of system: RomSystem) -> String {
+        SystemCategoryKind(rawValue: system.category)?.group ?? "Other"
     }
 }
 
@@ -1333,6 +1352,10 @@ private struct MAMEMergeSettingsForm: View {
 /// de tal manera que lo de MAME no se mezcle con los demás sistemas."
 private struct ConsoleSettingsForm: View {
     var store: SystemLibraryStore
+    /// A manufacturer name shows only that maker's consoles (DAT, subfolder
+    /// depth, emulator). `nil` is the "All consoles" page: the settings that
+    /// apply to every console at once, with no per-system rows.
+    var group: String?
     @AppStorage(DatabaseFilterVisibilitySettings.storageKey(forMAME: false))
     private var enabledDatabaseFiltersRaw = DatabaseFilterVisibilitySettings.defaultRawValue(forMAME: false)
 
@@ -1377,22 +1400,30 @@ private struct ConsoleSettingsForm: View {
         store.systems.filter { !$0.isMAMEStyle }
     }
 
+    /// The systems listed as rows on this page.
+    private var visibleSystems: [RomSystem] {
+        guard let group else { return [] }
+        return consoleSystems.filter { ConsoleGrouping.group(of: $0) == group }
+    }
+
     var body: some View {
         Form {
-            Text("Applies to every console-style system (any system whose Platform isn't \"MAME\" — NES, SNES, SEGA Genesis, and similar). DAT and emulator are set per system.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Section("Systems") {
-                if consoleSystems.isEmpty {
-                    Text("No console systems configured yet — add one first (the \"+\" in the sidebar, Platform set to something other than \"MAME\").")
+            if group != nil {
+                Section(group ?? "") {
+                    ForEach(visibleSystems) { system in
+                        consoleSystemRow(system)
+                    }
+                    if isUpdatingDAT { ProgressView().controlSize(.small) }
+                    Text("Each console system has its own DAT and its own emulator. Replacing a DAT clears only that system's last scan result, so the next Scan re-audits against the new DAT.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                ForEach(consoleSystems) { system in
-                    consoleSystemRow(system)
-                }
-                if isUpdatingDAT { ProgressView().controlSize(.small) }
-                Text("Each console system has its own DAT and its own emulator. Replacing a DAT clears only that system's last scan result, so the next Scan re-audits against the new DAT. MAME systems are never touched here.")
+            } else {
+            Text("Applies to every console-style system (any system whose Platform isn't \"MAME\" — NES, SNES, SEGA Genesis, and similar). DAT and emulator are set per system.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if consoleSystems.isEmpty {
+                Text("No console systems configured yet — add one first (the \"+\" in the sidebar, Platform set to something other than \"MAME\").")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -1424,6 +1455,7 @@ private struct ConsoleSettingsForm: View {
             Text("Controls which branches appear under \"Database\" in the library view's sidebar, for console systems only — a MAME system's own list (Settings → Systems → \"MAME\") is entirely separate, so hiding/showing one never affects the other. Unchecking one just hides it — it never deletes anything.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .padding()

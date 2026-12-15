@@ -152,6 +152,28 @@ struct SystemRegressionTests {
         #expect(one.report.surplusFiles.allSatisfy { $0.misnamedArchiveForGameName == "G (USA)" })
     }
 
+    @Test("disc in a folder next to archives, name-only: a loose .cue/.bin folder named like the game is correct")
+    func looseDiscFolderInMixedCollection() throws {
+        let disc = Self.game("Disc (USA)", [("Disc (USA).cue", 87, "11111111"), ("Disc (USA).bin", 1000, "22222222")])
+        let other = Self.game("Other (USA)", [("Other (USA).bin", 500, "33333333")])
+        let files = [
+            Self.file("Disc (USA).cue", 87, crc: nil, in: "Disc (USA)/Disc (USA).cue"),
+            Self.file("Disc (USA).bin", 1000, crc: nil, in: "Disc (USA)/Disc (USA).bin"),
+            Self.file("Other (USA).bin", 500, crc: nil, in: "Other (USA).7z"),
+        ]
+        let out = try Self.outcome(games: [disc, other], files: files, nameOnly: true)
+        #expect(out.kinds == ["Disc (USA).cue": "correct", "Disc (USA).bin": "correct", "Other (USA).bin": "correct"])
+        #expect(out.report.surplusFiles.isEmpty)
+    }
+
+    @Test("disc in a folder: files in a folder named after ANOTHER game are not claimed")
+    func looseDiscFolderOtherNameNotClaimed() throws {
+        let disc = Self.game("Disc (USA)", [("Disc (USA).cue", 87, "11111111"), ("Disc (USA).bin", 1000, "22222222")])
+        let files = [Self.file("Disc (USA).cue", 87, crc: nil, in: "Somewhere/Disc (USA).cue"), Self.file("Disc (USA).bin", 1000, crc: nil, in: "Somewhere/Disc (USA).bin"), Self.file("x.bin", 5, crc: nil, in: "Y.7z")]
+        let out = try Self.outcome(games: [disc], files: files, nameOnly: true)
+        #expect(out.kinds.values.allSatisfy { $0 == "missing" })
+    }
+
     // MARK: - Scan cache (scoped rescans rebuild everything else from it)
 
     @Test("scan cache: files that were never hashed survive, so a scoped rescan keeps every other game")
