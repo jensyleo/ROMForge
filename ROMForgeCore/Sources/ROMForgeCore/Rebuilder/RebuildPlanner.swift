@@ -536,6 +536,31 @@ public enum RebuildPlanner {
         return .rename(.rename(from: currentURL, to: destination))
     }
 
+    /// "Assign to Game…": the user picked, by hand, which DAT game an unrecognized
+    /// file is. Renames the file to that game's DAT name (keeping its extension),
+    /// with the same collision guards as `planSingleSimilarNameRename`. Only a file
+    /// that is currently unrecognized/surplus, and only a game the DAT really has.
+    public static func planAssignFileToGame(
+        matchReport: MatchReport, fileURL: URL, gameName: String, filesCasePolicy: FileCasePolicy = .datafileCase
+    ) -> SingleSimilarNameRenameResult {
+        guard let surplusFile = matchReport.surplusFiles.first(where: { $0.file.file.url == fileURL }),
+              matchReport.games.contains(where: { $0.game.name == gameName })
+        else { return .noSuggestion }
+        let currentURL = surplusFile.file.file.url
+        let ext = currentURL.pathExtension
+        let declaredName = ext.isEmpty ? gameName : "\(gameName).\(ext)"
+        let expectedName = mismatchFixName(declaredName: declaredName, policy: filesCasePolicy)
+        guard currentURL.lastPathComponent != declaredName, currentURL.lastPathComponent != expectedName else {
+            return .alreadyCorrect
+        }
+        let destination = currentURL.deletingLastPathComponent().appendingPathComponent(expectedName)
+        let occupiedPaths = allOccupiedPaths(in: matchReport)
+        guard pathKey(destination) == pathKey(currentURL) || !occupiedPaths.contains(pathKey(destination)) else {
+            return .collidesWithExistingFile(destination)
+        }
+        return .rename(.rename(from: currentURL, to: destination))
+    }
+
     /// The fixed floor a `similarNameSuggestion` must clear before
     /// `planRepair` ever turns it into a real `.rename` — see that loop's
     /// own call-site doc comment for why this is deliberately independent
@@ -876,7 +901,7 @@ public enum RebuildPlanner {
                 // (`SevenZipRunner` exposes no entry removal), so a
                 // `.7z`-held surplus entry is skipped rather than
                 // approximated by deleting its whole archive.
-                guard isZipPath(url) else { return nil }
+                guard isZipPath(url) || url.pathExtension.lowercased() == "7z" else { return nil }
                 // `effectiveEntryPath`, not plain `.name` — real bug found
                 // live by jensyleo (2026-09-23): a junk entry nested inside
                 // a real "__MACOSX/" subfolder (an AppleDouble sidecar

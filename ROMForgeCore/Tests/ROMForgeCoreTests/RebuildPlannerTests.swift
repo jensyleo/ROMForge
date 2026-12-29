@@ -941,6 +941,22 @@ struct RebuildPlannerTests {
         #expect(result.isEqualTo(.rename(.rename(from: surplusURL, to: folder.appendingPathComponent("BattleCity (Japan) (En).zip")))))
     }
 
+    @Test("planAssignFileToGame renames an unrecognized archive to the chosen DAT game's name, keeping its extension; refuses an unknown game")
+    func planAssignFileToGameRenamesToChosenGame() {
+        let folder = URL(fileURLWithPath: "/roms")
+        let rom = DATRom(name: "God of War (USA).iso", size: 1, crc: "aaaaaaaa", md5: nil, sha1: nil)
+        let game = DATGame(name: "God of War (USA)", description: "God of War (USA)", cloneOf: nil, romOf: nil, roms: [rom])
+        let gameResult = GameMatchResult(game: game, matches: [RomMatch(rom: rom, status: .missing)])
+        let url = folder.appendingPathComponent("God of War.7z")
+        let surplus = SurplusFile(file: HashedFile(file: ScannedFile(url: url, name: "God of War.iso", size: 1), hash: FileHash(crc32: "bbbbbbbb", md5: "1", sha1: "1")))
+        let report = MatchReport(games: [gameResult], surplusFiles: [surplus])
+
+        let ok = RebuildPlanner.planAssignFileToGame(matchReport: report, fileURL: url, gameName: "God of War (USA)")
+        #expect(ok.isEqualTo(.rename(.rename(from: url, to: folder.appendingPathComponent("God of War (USA).7z")))))
+        let unknown = RebuildPlanner.planAssignFileToGame(matchReport: report, fileURL: url, gameName: "Not In The DAT")
+        #expect(unknown.isEqualTo(.noSuggestion))
+    }
+
     @Test("planSingleSimilarNameRename still refuses to collide with a DIFFERENT real, on-disk file — the same data-integrity guard planRepair itself never skips, independent of any confidence floor")
     func planSingleSimilarNameRenameStillRefusesRealCollision() {
         let folder = URL(fileURLWithPath: "/roms")

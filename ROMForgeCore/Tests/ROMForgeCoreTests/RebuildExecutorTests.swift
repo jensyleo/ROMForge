@@ -350,18 +350,42 @@ struct RebuildExecutorTests {
         #expect(archive["needed.bin"] != nil, "every OTHER rom in the same archive must survive untouched")
     }
 
-    @Test("still excludes a 7z-sourced surplus entry entirely — no 7z-entry removal support")
-    func excludesSevenZipSourcedSurplusFile() throws {
+    @Test("renames a zip entry out of a subfolder to the archive root, keeping its content")
+    func flattensZipEntryFromSubfolder() throws {
+        let root = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let zipURL = root.appendingPathComponent("Game (USA).zip")
+        try makeZip(at: zipURL, entries: [("Scene/a.iso", "disc-bytes")])
+        let ops: [RebuildOperation] = [
+            .addEntryToZip(targetArchive: zipURL, entryName: "Game (USA).iso", source: ArchiveEntrySource(source: zipURL, entryName: "Game (USA).iso", sourceArchiveEntryName: "Scene/a.iso")),
+            .removeEntryFromZip(archive: zipURL, entryName: "Scene/a.iso"),
+        ]
+        try RebuildExecutor.execute(ops)
+        let archive = try Archive(url: zipURL, accessMode: .read)
+        #expect(archive.map(\.path) == ["Game (USA).iso"])
+    }
+
+    @Test("removes an unrecognized entry from inside a real .7z and keeps the recognized one")
+    func removesUselessEntryFromSevenZip() throws {
+        guard let binary = try? SevenZipLocator.locate() else { return }
         let root = try tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
 
+        let source = root.appendingPathComponent("src")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try Data("game-content".utf8).write(to: source.appendingPathComponent("game.iso"))
+        try Data("<html/>".utf8).write(to: source.appendingPathComponent("readme.html"))
         let sevenZipURL = root.appendingPathComponent("mixed.7z")
-        try Data("fake 7z content".utf8).write(to: sevenZipURL)
+        _ = try SevenZipRunner.run(executableURL: binary, arguments: ["a", "-bso0", sevenZipURL.path, source.appendingPathComponent("game.iso").path, source.appendingPathComponent("readme.html").path])
 
-        let surplusInSevenZip = SurplusFile(file: HashedFile(file: ScannedFile(url: sevenZipURL, name: "junk.bin", size: 1), hash: FileHash(crc32: "aaaaaaaa", md5: "0", sha1: "0")))
-        let matchReport = MatchReport(games: [], surplusFiles: [surplusInSevenZip])
+        let junk = SurplusFile(file: HashedFile(file: ScannedFile(url: sevenZipURL, name: "readme.html", size: 7), hash: FileHash(crc32: "aaaaaaaa", md5: "0", sha1: "0")))
+        let needed = SurplusFile(file: HashedFile(file: ScannedFile(url: sevenZipURL, name: "game.iso", size: 12), hash: FileHash(crc32: "bbbbbbbb", md5: "0", sha1: "0")), requiredByGameDescription: "Some Game")
+        let operations = RebuildPlanner.planRemoveUselessFiles(matchReport: MatchReport(games: [], surplusFiles: [junk, needed]))
+        #expect(operations == [.removeEntryFromZip(archive: sevenZipURL, entryName: "readme.html")])
 
-        #expect(RebuildPlanner.planRemoveUselessFiles(matchReport: matchReport).isEmpty)
+        try RebuildExecutor.execute(operations)
+        let names = try SevenZipArchiveScanner.scan(archive: sevenZipURL).map(\.name)
+        #expect(names == ["game.iso"])
     }
 
     // MARK: - Remove Redundant Files/ROMs (jensyleo's own request, 2026-09-13

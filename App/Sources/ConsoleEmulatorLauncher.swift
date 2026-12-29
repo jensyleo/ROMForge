@@ -412,7 +412,6 @@ enum RetroArchCores {
         case "NDS": return "melonds"
         case "DSi": return "melondsds"
         case "3DS": return "azahar"
-        case "Wii U": return "cemu"
         case "Virtual Boy": return "mednafen_vb"
         case "Pokemon Mini": return "pokemini"
         case "Atari 2600": return "stella"

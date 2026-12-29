@@ -1288,6 +1288,7 @@ public enum ROMMatcher {
             }
             return result
         }()
+        let allGameNamesLowercased = Set(allGameNames.map { $0.lowercased() })
         @Sendable func candidates(for game: DATGame) -> GameCandidates {
             // Loose files only ever stand in for a single-ROM game's archive.
             let singleRom = game.roms.count == 1
@@ -1300,7 +1301,27 @@ public enum ROMMatcher {
                 return singleRom && ext != "zip" && ext != "7z"
             }
             let ownFolderIndices = singleRom ? [] : (looseFilesByFolderName[game.name.lowercased()] ?? []).filter { !isMacJunk($0) }
-            let ownArchiveIndices = Set(primaryArchiveIndices((archiveNameIndex[game.name.lowercased()] ?? []).filter(isEligible), hashedFiles: hashedFiles, isRecentlyScanned: isRecentlyScanned, game: game)).union(ownFolderIndices)
+            var ownArchiveIndices = Set(primaryArchiveIndices((archiveNameIndex[game.name.lowercased()] ?? []).filter(isEligible), hashedFiles: hashedFiles, isRecentlyScanned: isRecentlyScanned, game: game)).union(ownFolderIndices)
+            // A single-ROM game with no archive of its own, whose exact content sits in an archive
+            // named like NO game of the DAT ("God of War.7z" holding the DAT's "God of War (USA).iso"):
+            // that archive is this game under a wrong name, so it can be fixed. Only under "Ignore
+            // CRC/hash verification" (console collections); an archive named like another game is
+            // never taken.
+            if nameOnlyMatching, isArchiveOrganized, ownArchiveIndices.isEmpty, singleRom, let rom = game.roms.first {
+                let verified = candidateIndices(
+                    for: rom,
+                    crcIndex: crcIndex, md5Index: md5Index, sha1Index: sha1Index, sizeIndex: sizeIndex,
+                    crcIndexStripped: crcIndexStripped, md5IndexStripped: md5IndexStripped, sha1IndexStripped: sha1IndexStripped, sizeIndexStripped: sizeIndexStripped,
+                    allowSizeOnlyFallback: false
+                )
+                if let orphan = verified.first(where: { index in
+                    let file = hashedFiles[index].file
+                    guard file.url.lastPathComponent != file.name, !isMacJunk(index) else { return false }
+                    return !allGameNamesLowercased.contains(file.url.deletingPathExtension().lastPathComponent.lowercased())
+                }) {
+                    ownArchiveIndices.insert(orphan)
+                }
+            }
             // Every archive belonging to this merged family (already
             // lowercased — see `DATGame.mergedFamilyMachineNames`'s own doc
             // comment) — empty for Split/Non-merged, where it's simply never

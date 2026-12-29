@@ -4,6 +4,19 @@ All notable changes to ROMForge are documented in this file.
 
 ## [Unreleased]
 
+## [1.10.3] - 2026-12-29
+
+### Added
+- **Assign to Game…** (Games table context menu, consoles): for an unrecognized file, pick the DAT game it is and the file is renamed to that game's name. Use "Fix Misnamed ROMs Inside…" afterwards for the entry inside an archive.
+- "Remove Useless Files" can now remove an unrecognized entry (`readme.html`, `.url`, `.txt`) from inside a `.7z`, using 7-Zip.
+
+### Fixed
+- Name-only matching ("Ignore CRC/hash verification"): a single-ROM game whose exact content sits in an archive named like no game of the DAT now claims it as misnamed, so "Fix Mismatched Files" and "Fix Misnamed ROMs Inside…" can act on it, also when several archives are selected. An archive named like another game is never taken.
+- Games table (consoles): the "File name" and "Expected file name" columns no longer flip between the `.cue` and the `.bin`; they show the name without extension. The right-hand Roms panel keeps full names.
+- "Reveal in Finder" on a path that no longer exists (a NAS that is off or unmounted) showed an unrelated folder; it now shows an alert.
+- Wii U no longer offers RetroArch as its emulator (it pointed at a core that does not exist); a custom emulator is used instead.
+- Documentation: removed a reference to a local-only file and a personal path.
+
 ## [1.10.2] - 2026-12-15
 
 ### Fixed

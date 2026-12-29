@@ -2845,6 +2845,8 @@ struct LibraryDetailView: View {
     @State private var pendingSimilarNameURL: URL?
     @State private var pendingSimilarNameSuggestion: SimilarNameSuggestion?
     @State private var showRenameToSimilarNameConfirmation = false
+    /// File being assigned to a DAT game by hand ("Assign to Game…" sheet).
+    @State private var assignToGameURL: URL?
     /// Fase 2 Step 7 "Remove Useless Files…" state — same preview-then-
     /// confirm shape as the rebuild state above, its own separate dialog.
     @State private var removeUselessFilesCount = 0
@@ -4234,6 +4236,17 @@ struct LibraryDetailView: View {
             Text(viewModel.playFailureAlertMessage ?? "")
         }
         .alert(
+            "Can't Reveal in Finder",
+            isPresented: Binding(
+                get: { viewModel.revealFailureAlertMessage != nil },
+                set: { if !$0 { viewModel.revealFailureAlertMessage = nil } }
+            )
+        ) {
+            Button("OK") { viewModel.revealFailureAlertMessage = nil }
+        } message: {
+            Text(viewModel.revealFailureAlertMessage ?? "")
+        }
+        .alert(
             "Configuration Required",
             isPresented: Binding(
                 get: { viewModel.configurationRequiredAlertMessage != nil },
@@ -4541,6 +4554,19 @@ struct LibraryDetailView: View {
             onConfirm: commitConvertToMerged
         )
         return content
+        .sheet(isPresented: Binding(get: { assignToGameURL != nil }, set: { if !$0 { assignToGameURL = nil } })) {
+            if let url = assignToGameURL {
+                AssignToGameSheet(
+                    fileName: url.lastPathComponent,
+                    gameNames: viewModel.gameNamesForAssign(resembling: url),
+                    onAssign: { gameName in
+                        assignToGameURL = nil
+                        Task { await viewModel.assignFileToGame(system: system, url: url, gameName: gameName) }
+                    },
+                    onCancel: { assignToGameURL = nil }
+                )
+            }
+        }
         .sheet(isPresented: $showRenameFilePrompt, onDismiss: { pendingRenameFileURL = nil }) {
             RenameFileSheet(
                 originalName: pendingRenameFileURL?.lastPathComponent ?? "",
@@ -6543,7 +6569,7 @@ struct LibraryDetailView: View {
                             .disabled(isLoadingMaintenanceFolderFiles)
                             Divider()
                             Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([maintenanceSubfolder])
+                                viewModel.revealInFinder(maintenanceSubfolder)
                             } label: {
                                 Label("Reveal in Finder", systemImage: "folder")
                             }
@@ -6606,7 +6632,7 @@ struct LibraryDetailView: View {
                             .disabled(viewModel.isBusy)
                             Divider()
                             Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([biosFolder])
+                                viewModel.revealInFinder(biosFolder)
                             } label: {
                                 Label("Reveal in Finder", systemImage: "folder")
                             }
@@ -6642,7 +6668,7 @@ struct LibraryDetailView: View {
                             .disabled(viewModel.isBusy)
                             Divider()
                             Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([chipsFolder])
+                                viewModel.revealInFinder(chipsFolder)
                             } label: {
                                 Label("Reveal in Finder", systemImage: "folder")
                             }
@@ -6686,7 +6712,7 @@ struct LibraryDetailView: View {
                             .disabled(viewModel.isBusy)
                             Divider()
                             Button {
-                                NSWorkspace.shared.activateFileViewerSelecting([samplesFolder])
+                                viewModel.revealInFinder(samplesFolder)
                             } label: {
                                 Label("Reveal in Finder", systemImage: "folder")
                             }
@@ -7789,7 +7815,8 @@ struct LibraryDetailView: View {
             startContextMenuRemoveRedundantRoms: startContextMenuRemoveRedundantRoms,
             startRepairFromMaintenanceFolder: { startRepairFromMaintenanceFolder(scopeFolders: $0, skipConfirmation: true) },
             onLastVisibleRowAppeared: expandGamesTableVisibleCapIfNeeded,
-            renameToSimilarNameSuggestion: startRenameToSimilarNameSuggestion
+            renameToSimilarNameSuggestion: startRenameToSimilarNameSuggestion,
+            assignToGame: { url in DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { assignToGameURL = url } }
         )
         // Real bug found live by jensyleo (2026-09-23): "Remove Zip
         // Comment(s)…" (unlike every other Fix/File Action) never visibly
@@ -8566,8 +8593,7 @@ struct LibraryDetailView: View {
     /// convention for "show me exactly this file", same as Finder's own
     /// "Reveal in Finder" menu item.
     private func revealInFinder(_ url: URL?) {
-        guard let url else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        viewModel.revealInFinder(url)
     }
 
     /// Wraps a cell in the row's status tint (a lighter background than the

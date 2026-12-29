@@ -172,7 +172,7 @@ source you trust. Known-good places to get one:
 
 Not usable for verifying ROMs against — these are game info/artwork
 databases, relevant only to the not-yet-built "Metadata scraping" feature
-(see `DEVELOPER-NOTES.txt`)/`TODO.md`'s v2.0+ item:
+(see `DEVELOPER-NOTES.txt`'s v2.0+ item):
 
 - [Arcade Database (adb.arcadeitalia.net)](https://adb.arcadeitalia.net) —
   arcade-specific metadata/artwork.
