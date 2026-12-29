@@ -215,7 +215,14 @@ public enum RebuildExecutor {
         if archiveURL.pathExtension.lowercased() == "7z" {
             let remaining = (try? SevenZipArchiveScanner.scan(archive: archiveURL).map(\.name)) ?? []
             if !remaining.contains(entryName) { return }
-            throw RebuildError.underlying("Removing an entry from a .7z is not supported (\(archiveURL.lastPathComponent))")
+            // `-spd` turns off wildcard matching so a name with `*`/`?` is taken literally.
+            do {
+                let binary = try SevenZipLocator.locate()
+                _ = try SevenZipRunner.run(executableURL: binary, arguments: ["d", "-bso0", "-spd", archiveURL.path, entryName])
+            } catch {
+                throw RebuildError.underlying("7-Zip could not remove \(entryName) from \(archiveURL.lastPathComponent): \(error.localizedDescription)")
+            }
+            return
         }
         let sourceArchive: Archive
         do {

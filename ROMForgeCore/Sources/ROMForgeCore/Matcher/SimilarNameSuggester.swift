@@ -143,6 +143,20 @@ public enum SimilarNameSuggester {
         return SimilarNameSuggestion(suggestedName: winner.name, confidence: winner.score)
     }
 
+    /// `candidateNames` ordered by how well they resemble `localName`, for a picker
+    /// where the user chooses by hand: first the names sharing the most title words
+    /// with it, then the shorter name. Nothing is filtered out.
+    public static func ranked(forLocalName localName: String, candidateNames: [String]) -> [String] {
+        func words(_ text: String) -> Set<String> {
+            Set(text.lowercased().split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init).filter { $0.count > 1 })
+        }
+        let local = words(split(localName).title)
+        return candidateNames
+            .map { name -> (String, Int) in (name, local.intersection(words(split(name).title)).count) }
+            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.count < $1.0.count }
+            .map(\.0)
+    }
+
     private static let specialTagWords = [
         "beta", "proto", "demo", "debug", "sample", "kiosk", "unl", "pirate", "alpha", "test program", "lodgenet",
         "gamecube", "virtual console", "switch online", "limited run", "aftermarket", "promo", "rerelease",

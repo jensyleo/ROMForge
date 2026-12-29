@@ -3875,7 +3875,7 @@ Bundling No-Intro DATs inside the app was built and then removed: No-Intro
 publishes no license or redistribution terms (checked on its site and wiki),
 so nothing is bundled or published. Each system keeps the DAT the user picks.
 The personal DATs downloaded for testing live outside the repo
-(`~/Documents/Desarrollos/DATs-No-Intro-personales/`). Revisit only if
+(in a local folder outside the repo). Revisit only if
 No-Intro's maintainers grant explicit permission.
 
 

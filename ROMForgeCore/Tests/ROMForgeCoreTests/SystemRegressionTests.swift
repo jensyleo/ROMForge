@@ -174,6 +174,45 @@ struct SystemRegressionTests {
         #expect(out.kinds.values.allSatisfy { $0 == "missing" })
     }
 
+    @Test("wrong archive name, right content: an archive named like no game is that game, misnamed")
+    func orphanArchiveWithExactContentIsMisnamed() throws {
+        let war = Self.game("God of War (USA)", [("God of War (USA).iso", 5000, "aaaaaaaa")])
+        let other = Self.game("Other (USA)", [("Other (USA).iso", 6000, "bbbbbbbb")])
+        let files = [
+            Self.file("God of War.iso", 5000, crc: "aaaaaaaa", in: "God of War.7z"),
+            Self.file("Other (USA).iso", 6000, crc: "bbbbbbbb", in: "Other (USA).7z"),
+        ]
+        let out = try Self.outcome(games: [war, other], files: files, nameOnly: true)
+        #expect(out.kinds["God of War (USA).iso"] == "misnamed")
+        #expect(out.kinds["Other (USA).iso"] == "correct")
+        #expect(RebuildPlanner.planRenameRomsInArchive(matchReport: out.report).count == 2)
+    }
+
+    @Test("wrong archive name: an archive named like ANOTHER game is never taken")
+    func archiveNamedLikeAnotherGameNotTaken() throws {
+        let war = Self.game("God of War (USA)", [("God of War (USA).iso", 5000, "aaaaaaaa")])
+        let other = Self.game("Other (USA)", [("Other (USA).iso", 6000, "bbbbbbbb")])
+        let files = [Self.file("God of War.iso", 5000, crc: "aaaaaaaa", in: "Other (USA).7z")]
+        for nameOnly in [false, true] {
+            let out = try Self.outcome(games: [war, other], files: files, nameOnly: nameOnly)
+            #expect(out.kinds["God of War (USA).iso"] != "misnamed")
+        }
+    }
+
+    @Test("a rom inside a subfolder of its zip is moved to the archive root under the DAT name")
+    func romInZipSubfolderIsFlattened() throws {
+        let game = Self.game("Ultimate (USA)", [("Ultimate (USA).iso", 5000, "aaaaaaaa")])
+        let url = URL(fileURLWithPath: "/lib/Ultimate (USA).zip")
+        let scanned = ScannedFile(url: url, name: "a.iso", size: 5000, modificationDate: Date(timeIntervalSince1970: 1), entryPath: "Scene/a.iso")
+        let files = [HashedFile(file: scanned, hash: FileHash(crc32: "aaaaaaaa", md5: nil, sha1: nil))]
+        let out = try Self.outcome(games: [game], files: files, nameOnly: false)
+        #expect(out.kinds["Ultimate (USA).iso"] == "misnamed")
+        let ops = RebuildPlanner.planRenameRomsInArchive(matchReport: out.report)
+        #expect(ops.count == 2)
+        #expect(ops.contains { if case .removeEntryFromZip(_, let name) = $0 { return name == "Scene/a.iso" }; return false })
+        #expect(ops.contains { if case .addEntryToZip(_, let name, _) = $0 { return name == "Ultimate (USA).iso" }; return false })
+    }
+
     // MARK: - Scan cache (scoped rescans rebuild everything else from it)
 
     @Test("scan cache: files that were never hashed survive, so a scoped rescan keeps every other game")

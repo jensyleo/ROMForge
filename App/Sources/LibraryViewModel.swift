@@ -429,6 +429,56 @@ final class LibraryViewModel {
         }
     }
 
+    /// True for a file the last scan left unrecognized — the only kind "Assign to Game…" applies to.
+    func canAssignToGame(fileAt url: URL) -> Bool {
+        matchReport?.surplusFiles.contains { $0.file.file.url == url } ?? false
+    }
+
+    /// DAT game names for the "Assign to Game…" picker, best resemblance to `url`'s name first.
+    func gameNamesForAssign(resembling url: URL) -> [String] {
+        let names = matchReport?.games.map(\.game.name) ?? []
+        return SimilarNameSuggester.ranked(forLocalName: url.deletingPathExtension().lastPathComponent, candidateNames: names)
+    }
+
+    /// Renames the unrecognized file at `url` to the DAT name of `gameName`, then rescans its folder.
+    /// The ROM inside an archive is renamed afterwards with "Fix Misnamed ROMs Inside…".
+    func assignFileToGame(system: RomSystem, url: URL, gameName: String) async {
+        guard Self.modificationsEnabled else {
+            logError("File Actions are disabled — enable file modifications in Settings → General first.")
+            return
+        }
+        guard let matchReport else { return }
+        let scopeFolders = Self.romFolders(containing: [url], in: system)
+        guard scopeCoveredByLastScan(scopeFolders) else {
+            logRescanRequiredForFix(scopeFolders: scopeFolders)
+            return
+        }
+        let result = RebuildPlanner.planAssignFileToGame(
+            matchReport: matchReport, fileURL: url, gameName: gameName, filesCasePolicy: FixPreferencesSettings.currentSetsCasePolicy()
+        )
+        switch result {
+        case .rename(let operation):
+            guard case .rename(_, let destination) = operation else { return }
+            isBusy = true
+            defer { isBusy = false }
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try RebuildExecutor.execute([operation])
+                }.value
+                logSuccess("Assigned \"\(url.lastPathComponent)\" to \"\(gameName)\" (renamed to \"\(destination.lastPathComponent)\").")
+                await scan(system: system, folders: scopeFolders)
+            } catch {
+                logError("\(url.lastPathComponent): \(error.localizedDescription)")
+            }
+        case .alreadyCorrect:
+            logWarning("\(url.lastPathComponent) already has that name.")
+        case .collidesWithExistingFile(let existing):
+            logError("Cannot assign: \"\(existing.lastPathComponent)\" already exists in that folder.")
+        case .noSuggestion:
+            logWarning("\(url.lastPathComponent): nothing to assign (rescan and try again).")
+        }
+    }
+
     /// Real perf bug found live by jensyleo (2026-09-22): right after
     /// "Remove Zip Comment…" was added to the Games table's own context
     /// menu, right-clicking ANY row (and, apparently, general scrolling —
@@ -658,6 +708,23 @@ final class LibraryViewModel {
     /// failed to launch (encrypted 3DS dump, missing core, emulator error).
     /// Set alongside the same Log line, never instead of it.
     var playFailureAlertMessage: String?
+
+    /// Non-nil while the "Can't Reveal in Finder" alert should be showing:
+    /// the path no longer exists (a NAS that is off or unmounted, a moved folder).
+    var revealFailureAlertMessage: String?
+
+    /// Shows `url` in Finder, or reports that it is not there — never lets Finder
+    /// fall back to some unrelated folder.
+    func revealInFinder(_ url: URL?) {
+        guard let url else { return }
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            let message = "\(url.path) was not found. If it is on a network drive or external disk, make sure it is connected and mounted."
+            logError(message)
+            revealFailureAlertMessage = message
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
 
     func logPlayFailure(_ message: String) {
         logError(message)

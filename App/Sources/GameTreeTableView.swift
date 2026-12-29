@@ -216,6 +216,22 @@ struct GameTreeTableView: View {
     // rather than risking a second, slightly-later read of a live
     // `matchReport` disagreeing with what was actually clicked.
     let renameToSimilarNameSuggestion: (URL, SimilarNameSuggestion) -> Void
+    /// "Assign to Game…" — pick by hand which DAT game an unrecognized file is.
+    let assignToGame: (URL) -> Void
+
+    /// A console game can be several files (`.cue` + `.bin`), and which one
+    /// this column showed changed from scan to scan. The Games table
+    /// therefore shows the name without an extension for console systems;
+    /// the Roms table on the right keeps the real file names. MAME sets are
+    /// left alone: their `.zip` is the game itself.
+    private func displayFileName(_ name: String) -> String {
+        guard !system.isMAMEStyle else { return name }
+        let ext = (name as NSString).pathExtension
+        guard !ext.isEmpty, ext.count <= 5,
+              ext.allSatisfy({ $0.isLetter || $0.isNumber }),
+              ext.contains(where: \.isLetter) else { return name }
+        return (name as NSString).deletingPathExtension
+    }
 
     var body: some View {
         Table(visibleGameNodes, selection: $selection, columnCustomization: $columnCustomization) {
@@ -230,13 +246,13 @@ struct GameTreeTableView: View {
             .disabledCustomizationBehavior(.all)
             TableColumn("Game name") { node in Text(node.gameName) }
             .customizationID("gameName")
-            TableColumn("File name") { node in Text(node.actualFileName ?? node.name) }
+            TableColumn("File name") { node in Text(displayFileName(node.actualFileName ?? node.name)) }
                 .customizationID("fileName")
             TableColumn("Info") { node in
                 Text(InfoTextStyling.attributed(infoText(node))).help(zipCommentHelpText(node))
             }
                 .customizationID("info")
-            TableColumn("Expected file name") { node in Text(node.expectedFileName ?? "") }
+            TableColumn("Expected file name") { node in Text(displayFileName(node.expectedFileName ?? "")) }
                 .customizationID("expectedFileName")
             TableColumn("Size") { node in Text(totalSizeText(node)) }
                 .customizationID("size")
@@ -608,6 +624,14 @@ struct GameTreeTableView: View {
                         }
                         .disabled(!LibraryViewModel.modificationsEnabled || viewModel.isBusy)
                     }
+                    if !system.isMAMEStyle, fileURLs.count == 1, viewModel.canAssignToGame(fileAt: fileURLs[0]) {
+                        Button {
+                            assignToGame(fileURLs[0])
+                        } label: {
+                            Label("Assign to Game…", systemImage: "link")
+                        }
+                        .disabled(!LibraryViewModel.modificationsEnabled || viewModel.isBusy)
+                    }
                     if renameRomsCount > 0 {
                         Button {
                             startContextMenuRenameRomsInArchive(fileURLs)
@@ -695,5 +719,48 @@ enum InfoTextStyling {
         var result = AttributedString(text)
         if let range = result.range(of: encryptedSuffix) { result[range].foregroundColor = .red }
         return result
+    }
+}
+
+
+/// Picker for "Assign to Game…": search the DAT's games, choose one, confirm.
+struct AssignToGameSheet: View {
+    let fileName: String
+    let gameNames: [String]
+    let onAssign: (String) -> Void
+    let onCancel: () -> Void
+    @State private var search = ""
+    @State private var selection: String?
+
+    private var filtered: [String] {
+        let terms = search.lowercased().split(separator: " ").map(String.init)
+        guard !terms.isEmpty else { return gameNames }
+        return gameNames.filter { name in
+            let lower = name.lowercased()
+            return terms.allSatisfy { lower.contains($0) }
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Assign to Game").font(.headline)
+            Text("\(fileName) will be renamed to the DAT name of the game you choose.")
+                .font(.callout).foregroundStyle(.secondary)
+            TextField("Search games", text: $search).textFieldStyle(.roundedBorder)
+            List(filtered.prefix(300), id: \.self, selection: $selection) { name in
+                Text(name).lineLimit(1).truncationMode(.middle)
+            }
+            .frame(minHeight: 260)
+            HStack {
+                Text("\(filtered.count) games").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Button("Cancel", role: .cancel, action: onCancel).keyboardShortcut(.cancelAction)
+                Button("Assign") { if let selection { onAssign(selection) } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(selection == nil)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
     }
 }
